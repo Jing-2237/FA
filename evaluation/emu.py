@@ -2,7 +2,6 @@
 
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
 
 from PIL import Image
 
@@ -27,6 +26,10 @@ def preflight():
     from prompt import SYSTEM_PROMPT, USER_PREFIX
     from template import assemble_prompt
     from transformers import AutoTokenizer
+
+    from tools_io import check_upstream
+
+    check_upstream()
 
     if vllm.__version__ != "0.11.0":
         raise RuntimeError("unexpected vLLM")
@@ -108,6 +111,9 @@ class Local:
         self.tok = self.st["tokenizer"]
         from prompt import SYSTEM_PROMPT, USER_PREFIX
         from template import assemble_prompt
+        from tool_response_format import rewrite_think_to_bog_eog
+
+        self.rewrite_think = rewrite_think_to_bog_eog
 
         self.system, self.prefix, self.assemble = (
             SYSTEM_PROMPT,
@@ -121,7 +127,10 @@ class Local:
             raise RuntimeError("IBQ encode failed")
         return r["tokens"][0]
 
-    def sample(self, prompt, seed, limit=1024, image=False, uncond=None):
+    def token_count(self, prompt):
+        return len(self.tok.encode(prompt, add_special_tokens=False))
+
+    def sample(self, prompt, seed, limit=8192, image=False, uncond=None):
         s = self.s
         st = self.st
         req = s.GenerateRequest(
@@ -142,11 +151,24 @@ class Local:
             else s._make_text_sp(req, st["cfg"], st["text_stop"], limit)
         )
         sp.seed = seed
+
+        def encode(text):
+            ids = self.tok.encode(text, add_special_tokens=False)
+            if not ids or ids[0] != st["bos_id"]:
+                ids.insert(0, st["bos_id"])
+            return ids
+
+        ids = encode(prompt)
         args = {
-            "prompt_token_ids": self.tok.encode(prompt),
-            "uncond_prompt_token_ids": self.tok.encode(uncond or prompt),
+            "prompt_token_ids": ids,
+            "uncond_prompt_token_ids": encode(uncond) if uncond else ids,
         }
-        if max(map(len, args.values())) + max(8192, sp.max_tokens) > CFG["max_context"]:
+        # The agent's 32768-token input guard is separate from the engine's
+        # checkpoint-dependent window. Do not reserve 8192 inside the former.
+        if (
+            max(map(len, args.values()))
+            >= st["model"].llm_engine.model_config.max_model_len
+        ):
             raise Budget
         r = st["model"].generate(args, sampling_params=sp, use_tqdm=False)[0].outputs[0]
         ids = list(r.token_ids)
@@ -182,22 +204,5 @@ def engine():
 
     if vllm.__version__ != "0.11.0":
         raise RuntimeError("Wrong vLLM version")
-    llm = vllm.LLM
-
-    def limited(*args, **kw):
-        kw.update(
-            max_model_len=CFG["max_context"],
-            max_num_batched_tokens=CFG["max_context"],
-            max_num_seqs=2,
-            dtype="bfloat16",
-            enforce_eager=True,
-        )
-        kw.pop("compilation_config", None)
-        return llm(*args, **kw)
-
-    with (
-        patch.object(vllm, "LLM", limited),
-        TestClient(server.app),
-        torch.inference_mode(),
-    ):
+    with TestClient(server.app), torch.inference_mode():
         yield Local(server)

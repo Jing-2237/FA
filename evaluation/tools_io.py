@@ -66,19 +66,27 @@ def download(url):
         return out.getvalue()
 
 
-def candidates(tool, q):
-    key = sha(json.dumps([tool, q, "serper-v1"], ensure_ascii=False).encode())
+def candidates(tool, q, count=None):
+    """Cache the same raw Serper response across the reader and no-reader arms."""
+    is_img = tool == "image_search"
+    params = (
+        {"q": q, "num": 1, "gl": "us", "hl": "en"} if is_img else {"q": q, "num": 10}
+    )
+    if count is not None:
+        params["num"] = count
+    key = sha(
+        json.dumps([tool, params, "official-serper-v4"], ensure_ascii=False).encode()
+    )
     d = CACHE / key
     p = d / "data.json"
     if p.exists():
         return read(p), d
-    is_img = tool == "image_search"
     url = service_url("SERPER_IMAGES" if is_img else "SERPER")
     resp = requests.post(
         url,
-        json={"q": q, "num": 10},
+        json=params,
         headers={"X-API-KEY": os.environ["SERPER_API_KEY"]},
-        timeout=45,
+        timeout=100,
         allow_redirects=False,
     )
     if resp.status_code != 200:
@@ -88,113 +96,182 @@ def candidates(tool, q):
     results = ans["images" if is_img else "organic"]
     if not isinstance(results, list):
         raise TypeError("Serper schema")
-    picked = []
-    if is_img:
-        for item in results:
-            try:
-                png = download(item["imageUrl"])
-            except (
-                ValueError,
-                KeyError,
-                TypeError,
-                urllib3.exceptions.HTTPError,
-                OSError,
-                Image.DecompressionBombError,
-            ):
-                continue
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "ref.png").write_bytes(png)
-            picked = [
-                {
-                    "title": item.get("title", ""),
-                    "link": item.get("link", ""),
-                    "image": item["imageUrl"],
-                    "sha": sha(png),
-                }
-            ]
-            break
-        if results and not picked:
-            raise RuntimeError("All candidate image downloads failed")
-    else:
-        picked = [
-            {k: r.get(k, "") for k in ("title", "snippet", "link")}
-            for r in results[: CFG["top_text"]]
-        ]
-    data = {
-        "query": q,
-        "candidates": results,
-        "selected": picked,
-        "epoch": int(time.time()),
-    }
+    data = {"query": q, "candidates": results, "epoch": int(time.time())}
     write(p, data)
     return data, d
 
 
-def summarize(q, items, d):
-    p = d / (
-        "reader-"
-        + sha(json.dumps([CFG["reader"], CFG["max_chars"], "v1"]).encode())
-        + ".json"
-    )
-    if not p.exists():
-        page = ""
-        link = items[0].get("link")
-        if link:
-            try:
-                public(link)
-                with requests.get(
-                    service_url("PAGE_READER") + "/" + link,
-                    timeout=35,
-                    stream=True,
-                    allow_redirects=False,
-                ) as r:
-                    if r.status_code == 200:
-                        page = r.raw.read(50000, decode_content=True).decode(
-                            "utf8", "replace"
-                        )[:18000]
-            except (ValueError, OSError, urllib3.exceptions.HTTPError):
-                pass
-        summary, meta = chat(
-            "READER",
-            "Extract relevant facts from these sources only, in the query language. Never invent details. If insufficient, say what is unknown. Do not write an image prompt. Max 160 words.",
-            {"query": q, "results": items, "source_text": page},
+def check_upstream():
+    """Use the actual pinned DataRoller selectors; no calls to any provider."""
+    from tool_imagesearch import ImageSearch
+    from tool_reader import PROMPT_TEMPLATE
+    from tool_textsearch import TextSearch
+
+    for cls in (ImageSearch, TextSearch):
+        tool = cls({"reader": object()})
+        if tool.page_max_chars != 128000 or tool.rank_fallback_max != 4:
+            raise RuntimeError("Unexpected DataRoller reader settings")
+    if not tool.rank1_max_chars == 1000 or not PROMPT_TEMPLATE:
+        raise RuntimeError("Unexpected DataRoller text settings")
+
+
+def _page(url):
+    # Keep the local HTTPS/public-host policy while using upstream page processing.
+    public(url)
+    with requests.get(
+        service_url("PAGE_READER") + "/" + url.lstrip("/"),
+        timeout=110,
+        stream=True,
+        allow_redirects=False,
+    ) as response:
+        if response.status_code != 200:
+            response.raise_for_status()
+            return ""
+        return response.raw.read(640000, decode_content=True).decode("utf8", "replace")
+
+
+class Reader:
+    def __init__(self, d):
+        self.d = d
+        self.failed = False
+
+    def read(self, query, doc):
+        from tool_reader import PROMPT_TEMPLATE
+
+        prompt = PROMPT_TEMPLATE.format(query=query.strip(), doc=doc.strip())
+        p = self.d / (
+            "reader-" + sha(json.dumps([CFG["reader"], prompt]).encode()) + ".json"
         )
-        write(p, {"summary": summary, "source_text": page, "meta": meta})
-    return read(p)
+        if not p.exists():
+            try:
+                answer, meta = chat(
+                    "READER",
+                    "Apply the extraction instructions to the supplied document.",
+                    prompt,
+                )
+                write(p, {"summary": answer.strip(), "source_text": doc, "meta": meta})
+            except Exception:
+                # Upstream interprets reader failures as no evidence. Keep a billing
+                # or transport failure pending so it does not affect model scores.
+                self.failed = True
+                raise
+        return read(p)["summary"]
 
 
-def search(tool, q, mode, folder, num):
-    data, d = candidates(tool, q)
-    items = data["selected"]
+def _select(tool, q, raw, d, use_reader, count=None):
+    from unittest.mock import patch
+
+    import tool_imagesearch as image_tool
+    from tool_textsearch import TextSearch
+
+    reader = Reader(d)
+    config = {"reader": reader, "verify_page_relevance": use_reader}
+    if tool == "text_search":
+        text = TextSearch(config)
+        items = text._normalize_results(raw, 10 if count is None else count)
+        if not use_reader:
+            return items[: CFG["top_text"]], None
+        text._jina_request = _page
+        rank = text._rank1_from_results(q, items)
+        if reader.failed:
+            raise RuntimeError("Reader failed")
+        if rank:
+            evidence = (
+                [items[rank["picked_rank"] - 1]] if rank["picked_rank"] else items[:5]
+            )
+            return evidence, rank
+        return [], None
+
+    # Upstream probes URLs directly. Probe through our validated public-only
+    # downloader and reuse the same bytes for the audit and the IBQ input.
+    pictures = {}
+
+    def probe(url, timeout):
+        try:
+            pictures[url] = download(url)
+            return True
+        except (
+            ValueError,
+            TypeError,
+            urllib3.exceptions.HTTPError,
+            OSError,
+            Image.DecompressionBombError,
+        ):
+            return False
+
+    images = image_tool.ImageSearch(config)
+    images._jina_request = _page
+    with patch.object(image_tool, "_url_downloadable", probe):
+        chosen = images._normalize_results(raw, 1 if count is None else count, query=q)
+    if reader.failed:
+        raise RuntimeError("Reader failed")
+    if not chosen:
+        return [], None
+    item = chosen[0]
+    png = pictures[item["url"]]
+    (d / "ref.png").write_bytes(png)
+    item["sha"] = sha(png)
+    return [item], None
+
+
+def search(tool, q, mode, folder, num, count=None, fetch_rank1=True):
+    data, snapshot = candidates(tool, q, count)
+    use_reader = mode != "A2"
+    # Raw results are shared. The official relevance filter can change the
+    # selected URL relative to A2, so do not share selected-image files.
+    d = snapshot / (("reader-" + sha(CFG["reader"].encode())) if use_reader else "raw")
+    if not fetch_rank1:
+        d = d / "no-rank1"
+    d.mkdir(parents=True, exist_ok=True)
+    selection = d / "selection.json"
+    if not selection.exists():
+        selected, rank = (
+            _select(tool, q, data["candidates"], d, use_reader, count)
+            if fetch_rank1
+            else ([], None)
+        )
+        write(selection, {"items": selected, "rank": rank})
+    result = read(selection)
+    items, rank = result["items"], result["rank"]
     event = {
         "tool": tool,
         "query": q,
-        "snapshot": d.name,
+        "snapshot": snapshot.name,
+        "selection": d.name,
         "text": "",
         "picture": None,
         "kind": "empty",
     }
     if not items:
+        if tool == "image_search":
+            event["error"] = f"No image results found for query: {filtered(q)}"
+        elif not data["candidates"]:
+            event["error"] = "Google search returned no results."
         return event
     raw = "\n".join(
         " ".join(str(r.get(k) or "") for k in ("title", "snippet")).strip()
         for r in items
     )
-    event["before"] = filtered(raw)[: CFG["max_chars"]]
-    event["links"] = [r["link"] for r in items if r.get("link")]
-    if mode == "A2":
-        value = raw
+    event["before"] = filtered(raw)
+    event["links"] = [
+        s for r in items if (s := r.get("source_page_url") or r.get("url"))
+    ]
+    if not use_reader:
+        value = raw[: CFG["max_chars"]]
         event["kind"] = "raw"
+    elif tool == "text_search":
+        value = (rank["title"] + " | " if rank.get("title") else "") + rank["content"]
+        event["kind"] = rank["summary_mode"]
+        event["picked_rank"] = rank["picked_rank"]
     else:
-        result = summarize(q, items, d)
-        value = result["summary"]
-        event["kind"] = "gpt_page" if result["source_text"] else "gpt_snippet"
-    event["text"] = filtered(value)[: CFG["max_chars"]]
+        value = items[0]["summary"]
+        event["kind"] = "reader"
+    event["text"] = filtered(value)
     if tool == "image_search":
         pic = (d / "ref.png").read_bytes()
         if sha(pic) != items[0]["sha"]:
             raise ValueError("Cache mismatch")
         dest = folder / f"ref-{num}.png"
         dest.write_bytes(pic)
-        event.update(picture=dest.name, png_sha256=sha(pic))
+        event.update(picture=dest.name, png_sha256=sha(pic), image_url=items[0]["url"])
     return event

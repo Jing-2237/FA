@@ -5,10 +5,10 @@ import json
 import os
 import re
 import time
-from itertools import count
 from pathlib import Path
 
 from common import (
+    CFG,
     endpoint,
     filtered,
     meter,
@@ -42,18 +42,32 @@ def parse(s):
         c = json.loads(m[1])
         name = c["name"]
         args = c["arguments"]
+        if name == "draw":
+            caption = args["prompt"].strip()
+            if not caption:
+                raise ValueError
+            return name, caption, m, {}
         qs = args["query"]
+        if isinstance(qs, str):
+            qs = [qs]
         if (
             name not in ("text_search", "image_search")
             or not isinstance(qs, list)
             or not qs
-            or set(args) != {"query"}
             or any(not isinstance(q, str) or not q.strip() or "<|" in q for q in qs)
         ):
             raise ValueError
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
         raise BadFormat("invalid_tool_protocol") from e
-    return name, qs, m
+    opts = {}
+    if "count" in args:
+        try:
+            opts["count"] = int(args["count"])
+        except (ValueError, TypeError, OverflowError) as e:
+            raise BadFormat("invalid_tool_protocol") from e
+    if name == "text_search" and "fetch_rank1" in args:
+        opts["fetch_rank1"] = bool(args["fetch_rank1"])
+    return name, qs, m, opts
 
 
 def check_ref(text, n):
@@ -89,25 +103,30 @@ def rewrite(model, prompt, seed, trace, allow_refs=0):
     return text
 
 
-def observe(model, trace, folder, name, qs, round_id, lookup):
+def observe(model, trace, folder, name, qs, round_id, lookup, **opts):
     events = trace["observations"]
     blocks = []
-    n = sum(bool(t["picture"]) for t in events)
+    labels = {e["image_url"]: e["label"] for e in events if e["picture"]}
     for q in qs:
-        event = lookup(name, q, trace["job"]["mode"], folder, len(events) + 1)
+        event = lookup(name, q, trace["job"]["mode"], folder, len(events) + 1, **opts)
         event.update(round=round_id)
         content = event["text"]
+        if event.get("error"):
+            content = "[error] " + event["error"]
         if event["picture"]:
-            n += 1
+            n = labels.setdefault(event["image_url"], len(labels) + 1)
             event["label"] = n
             content = f"<desp>{content}</desp>[IMAGE {n}] " + model.encode(
                 folder / event["picture"]
             )
         events.append(event)
         blocks.append(
-            "查询问题 : " + filtered(q) + "\n查询结果 : " + (content or "[no content]")
+            "query : "
+            + filtered(q).strip()
+            + "\n查询结果 : "
+            + (content or "[no content]")
         )
-    return "\n\n".join(blocks)
+    return "\n" + "\n\n".join(blocks) + "\n"
 
 
 def run(job, model, folder, lookup=search):
@@ -115,6 +134,7 @@ def run(job, model, folder, lookup=search):
     meter(folder)
     start = time.monotonic()
     mode, q, seed = job["mode"], job["prompt"], job["seed"]
+    rollout = CFG["rollout"]
     tr = {
         "job": job,
         "errors": [],
@@ -133,7 +153,7 @@ def run(job, model, folder, lookup=search):
     def initial_history():
         return [
             {"role": "system", "content": model.system},
-            {"role": "user", "content": model.prefix + q},
+            {"role": "user", "content": model.prefix + q.strip()},
         ]
 
     def force_draw(history, reason):
@@ -142,24 +162,47 @@ def run(job, model, folder, lookup=search):
         tr["caption"] = (
             "Based on all retrieved information and reference images above, render the final image now."
         )
-        paint(
-            model.assemble(history)
-            + CAP
-            + " "
-            + tr["caption"]
-            + " "
-            + CLOSE
-            + "\n"
-            + BOI
-        )
+
+        def prompt_for(messages):
+            return (
+                model.assemble(messages, open_assistant=False)
+                + "<|extra_100|>"
+                + CAP
+                + " "
+                + tr["caption"]
+                + " "
+                + CLOSE
+                + "\n"
+                + BOI
+            )
+
+        prompt = prompt_for(history)
+        if model.token_count(prompt) > rollout["max_prompt_tokens"] - 1024:
+            tr["context_compacted"] = True
+            prompt = prompt_for(initial_history())
+        paint(prompt)
+
+    def validate_caption():
+        try:
+            check_ref(
+                tr["caption"],
+                max((e.get("label", 0) for e in tr["observations"]), default=0),
+            )
+        except BadFormat as e:
+            tr["errors"].append(str(e))
 
     def agent():
         history = initial_history()
-        for turn in count(1):
+        for turn in range(1, rollout["max_rounds"] + 1):
+            if rollout["force_draw_round"] and turn >= rollout["force_draw_round"]:
+                tr["force_draw_turn"] = turn
+                return force_draw(history, "force_draw_round")
             prompt = model.assemble(history)
-            raw, stop = model.sample(prompt, seed + 20000 + turn)
+            raw, stop = model.sample(
+                prompt, seed + 20000 + turn, rollout["max_new_tokens"]
+            )
             body = clean(raw)
-            if body.endswith(BOI) and "<tool_call>" not in body:
+            if body.endswith(BOI):
                 desc = re.findall(
                     re.escape(CAP) + r"([\s\S]*?)" + re.escape(CLOSE), body
                 )
@@ -171,42 +214,68 @@ def run(job, model, folder, lookup=search):
                 ):
                     tr["errors"].append("caption_format")
                 tr["caption"] = desc[0] if desc else ""
-                try:
-                    check_ref(
-                        tr["caption"],
-                        sum(bool(e["picture"]) for e in tr["observations"]),
-                    )
-                except BadFormat as e:
-                    tr["errors"].append(str(e))
+                validate_caption()
                 if "<tool_response>" in body:
                     tr["errors"].append("fabricated_return")
                 return paint(prompt + body)
+            body = model.rewrite_think(body)
             try:
-                name, qs, m = parse(body)
+                name, qs, m, opts = parse(body)
             except BadFormat as e:
                 tr["errors"].append(str(e))
                 tr["decisions"].append({"turn": turn, "action": "malformed"})
-                break
+                history.append({"role": "assistant", "content": body})
+                if not CALL.search(body):
+                    return force_draw(history, "no_tool")
+                history.append(
+                    {
+                        "role": "tool",
+                        "content": json.dumps(
+                            {"ok": False, "error": "invalid tool call"}
+                        ),
+                    }
+                )
+                if (
+                    model.token_count(model.assemble(history))
+                    > rollout["max_prompt_tokens"]
+                ):
+                    return force_draw(history, "context_limit")
+                continue
+            if name == "draw":
+                tr["decisions"].append({"turn": turn, "action": "intercept_draw"})
+                tr["caption"] = qs
+                validate_caption()
+                head = body[: m.start()].rstrip()
+                return paint(
+                    prompt
+                    + (head + "\n" if head else "")
+                    + CAP
+                    + " "
+                    + qs
+                    + " "
+                    + CLOSE
+                    + "\n"
+                    + BOI
+                )
             if "<tool_response>" in body:
                 tr["errors"].append("fabricated_return")
             if body[m.end() :].strip() or stop != "stop":
                 tr["errors"].append("extra_or_truncated_output")
-            tr["decisions"].append({"turn": turn, "action": name, "queries": qs})
-            ans = observe(model, tr, folder, name, qs, turn, lookup)
-            reply = (
-                body[: m.end()]
-                .replace("<think>", "<|extra_60|>")
-                .replace("</think>", "<|extra_61|>")
+            tr["decisions"].append(
+                {"turn": turn, "action": name, "queries": qs, **opts}
             )
-            if "<tool_response>" in reply or BOI in reply:
-                reply = m[0]
+            ans = observe(model, tr, folder, name, qs, turn, lookup, **opts)
             history.extend(
                 [
-                    {"role": "assistant", "content": reply},
+                    {"role": "assistant", "content": body},
                     {"role": "tool", "content": ans},
                 ]
             )
-        force_draw(history, "malformed")
+            tokens = model.token_count(model.assemble(history))
+            tr["decisions"][-1]["prompt_tokens"] = tokens
+            if tokens > rollout["max_prompt_tokens"]:
+                return force_draw(history, "context_limit")
+        force_draw(history, "max_rounds")
 
     try:
         if mode == "S":

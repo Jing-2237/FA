@@ -26,4 +26,5 @@
 !/settings.json
 !/setup.sh
 !/test_eval.py
+!/test_upstream.py
 !/tools_io.py

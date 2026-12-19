@@ -48,6 +48,8 @@ context. Check request relevance to the task, necessity of outside
 information, specificity, correct tool choice, and complementarity vs prior queries.
 For sequence assess planning, cross-round continuity, utilization of actual returns, economy,
 response to failures/contradictions, and stopping. Images are in event image_number order.
+reference_label gives the model-visible [IMAGE N] number. Duplicate URLs reuse a label.
+The forced draw at the configured round is the runtime's action, not an autonomous stop.
 When context_compacted is true, the runtime forced a draw from the original task without the
 search history. Do not attribute this fallback description or discarded references to the model.
 Do not score pictures again. A mark with null score and explicit reason is mandatory for coherence
@@ -173,6 +175,7 @@ def agent_payload(job, tr, folder):
                 "tool": e["tool"],
                 "text": e["text"],
                 "image_number": len(pics) if e["picture"] else None,
+                "reference_label": e.get("label"),
             }
         )
     return {
@@ -181,6 +184,7 @@ def agent_payload(job, tr, folder):
         "events": events,
         "decisions": tr["decisions"],
         "fallback": tr["fallback"],
+        "fallback_reason": tr.get("fallback_reason"),
         "context_compacted": tr["context_compacted"],
         "errors": tr["errors"],
         "direct": not requests and not tr["fallback"] and bool(tr["image"]),

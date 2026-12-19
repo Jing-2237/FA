@@ -1,6 +1,6 @@
 # WISE 100 实验设计与评分细则
 
-协议 `wise100-v3` · [运行手册](README.md) · [参数](settings.json) · [逐题评分点初稿](criteria.tsv) · [训练背景](../HANDOFF.md)
+协议 `wise100-v4` · [运行手册](README.md) · [参数](settings.json) · [逐题评分点初稿](criteria.tsv) · [训练背景](../HANDOFF.md)
 
 ## 1. 要回答的问题
 
@@ -44,11 +44,25 @@ A1、A2 的自主选择包括**未搜索就出图**。保留成图，照常评�
 
 ### 检索与上下文
 
-1. 每次向 Serper 请求 10 条。文字取前 3 条，图片按候选顺序取首张可下载图片，转成模型可读的视觉 Token。两个自主组均不使用 GPT 筛图。
-2. A1、P 的文字检索优先经网页阅读服务读取首条来源，正文最多取 18,000 字符。读取失败时使用搜索片段或标题总结。保留来源类型以便追查。每次回传的文本最多 1,200 字符。
-3. 复用相同工具、相同查询的首份缓存。自主检索可能产生不同查询和不同参考图。A1 与 A2 同时改变了网页阅读、摘要及由此引起的后续决策，组间差值不能单独归因于 GPT 摘要。
-4. **A1、A2 不设搜索轮数、查询总数、单轮查询条数或累计参考图数上限**。模型可直接作画，也可在每次看到返回后继续查。一次图片搜索动作可以携带多个查询，每个成功查询按[官方回传格式](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/tool_response_format.py#L118-L138)插入一张参考图，跨轮连续编号。Serper 的 10 条候选是单次请求的候选池。P 保留固定预检索，五组仍然只评一张最终图。
-5. [论文第 3 节](https://arxiv.org/html/2608.04436v1#S3)描述模型逐轮决定检索或绘图。[官方 Python 入口](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/run.py#L84-L85)默认最多 8 轮，[启动脚本](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/run.sh#L77)默认在第 6 轮强制绘图。v3 明确移除这两种轮次限制。模型上下文仍为 32,768 Token，预留 8,192 Token 作画。若历史装不下，参照[上游压缩流程](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/run.py#L541-L557)仅保留系统提示和原始任务兜底绘图。完整检索记录留作审计，标记 `context_compacted=true`。
+**以[官方单机和多机验证命令](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/README_rollout_validation.md)为基准**。两者都设置 `FORCE_DRAW_ROUND=6`、`MAX_NEW_TOKENS=8192`。对照[推理循环](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/run.py#L341-L483)与[强制绘图流程](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/run.py#L525-L557)，执行顺序如下。
+
+| 环节 | A1、A2 的共同设置 |
+|---|---|
+| 回合 | Python 默认总轮数上限为 8。启动脚本在第 6 轮开始前强制绘图，实际最多自主决策 5 轮。可以提前直接画。第 6 轮不再请求搜索 |
+| 调用 | 每轮执行第一个工具调用。一次可提交一组查询。工具请求次数、查询条数、成功返回图片数分别统计。没有额外的每题 12 条查询或 3 张图限制 |
+| 文本 | [文字工具](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/DataRoller/tool_textsearch.py#L318-L334)每条查询默认请求 10 条候选。候选数不等于回传条数 |
+| 图片 | [图片工具](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/DataRoller/tool_imagesearch.py#L389-L403)默认每条查询请求 1 张候选，地区 us、语言 en。[回传模板](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/tool_response_format.py#L118-L201)只嵌入每条查询的首个合格结果。相同 URL 跨轮复用同一 `[IMAGE N]`，不会因重复搜索多分配编号 |
+| 停止 | 允许原生绘图或拦截 `draw` 请求。纯文本停止且没有工具调用时尝试兜底。格式异常与正常轮次兜底分别记录 |
+| 长度 | 每次工具返回后计算含视觉 Token 的完整模板长度。超过 32,768 Token 时转入兜底。构造强制绘图提示后，若超过 31,744 Token，仅保留系统提示和原题再作画。保留完整审计记录，并标记 `context_compacted` |
+
+例如，一轮批量发出 4 条图片查询，全部成功时可以收到 4 个图像块。它只消耗 1 轮，下一轮可以继续搜索。重复 URL 的图像块共用编号。
+
+**工具实现与实验变量**
+
+- A1 和 P 直接使用固定版本 DataRoller 的文本候选归一化、首条有效内容选取、图片可用性与来源页相关性判断。读取正文最多 128,000 字符，文字搜索按排名尝试前 5 个来源。没有合适正文时尝试片段摘要，再回退到原始片段。文本按“标题 | 内容”回传，内容上限为 1,000 字符。图片按顺序检查原图与缩略图，来源页无效或阅读器判断无关时不回传该图。
+- 按本项目约定，网页阅读器用 GPT-5.6-sol，沿用官方提取提示词。A2 不读取网页、不调用 GPT，因此跳过依赖阅读器的来源页筛选。文本取前 3 条标题与片段，图片用首个可下载结果及标题，原始文本截至 1,200 字符。P 继续固定使用原题各做一次文字与图片检索。
+- 同一次实验内，同工具、查询、候选数量的原始结果复用快照。阅读器组与原始组各自保存选取结果，两组可能收到不同的图片。A1 − A2 包含阅读、筛选、摘要与后续决策的综合差异。
+- 本地保留公开 HTTPS 下载检查、图像解码校验、结果缓存、配对种子和计费记录。接口故障单独重试。上游验证测试使用固定模拟工具结果逐轮比较提示词，未对真实联网结果或不同 GPU 产图作等价保证。
 
 ### 生成参数
 
@@ -56,10 +70,10 @@ A1、A2 的自主选择包括**未搜索就出图**。保留成图，照常评�
 
 | 项目 | 统一设置 |
 |---|---|
-| 推理 | vLLM，BF16，上下文上限 32,768 Token |
+| 推理 | 使用上游 vLLM 构造函数和权重默认精度。32,768 Token 为工具返回后检查的输入阈值，模型窗口由上游与权重决定 |
 | 图像 | 目标面积 1,048,576 像素，宽高比自适应，最多 8,192 个视觉 Token |
 | 图像采样 | CFG 3，温度 1，top-k 5,120，top-p 1 |
-| 文本采样 | 温度 1，top-k 1,024，top-p 0.9。F、P 改写最多 512 Token，A1、A2 每轮最多 1,024 Token |
+| 文本采样 | 温度 1，top-k 1,024，top-p 0.9。F、P 改写最多 512 Token，A1、A2 每轮最多 8,192 Token |
 | 随机种子 | 同题五组图像共用 `s = 6665 + 原题ID`。改写用 `s + 10000`，自主决策用 `s + 20000 + 轮号` |
 | 执行顺序 | 按题轮换五组先后顺序。比较时按原题 ID 对齐，保留权重、软件版本和缓存 |
 

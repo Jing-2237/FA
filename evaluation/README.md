@@ -100,7 +100,9 @@ bash setup.sh
 
 ## 5. 先跑一题，再续跑整组
 
-协议 `wise100-v3` 取消 A1、A2 的搜索轮数、查询数与累计参考图数上限。只受上下文容量和实际服务能力约束。每个图片查询回传一张可用图片，同一轮可有多条查询。P 仍为固定预检索。原 v2 审核进度与清单可沿用，生成和评分必须使用新运行目录，不能与 v2 成绩混合。请注意检索、网页总结及返回质量审计的费用可能增加。
+协议 `wise100-v4` 采用[官方验证命令](https://github.com/bubble65/EMU-Agentic-PostTrain/blob/c4a122136a2621070e58cec7ae4ce574f79b7381/Agentic_Image_Gen/README_rollout_validation.md)的轮次和工具默认参数。A1、A2 最多 5 轮自主决策，第 6 轮强制绘图。单轮可批量查询，每条图片查询最多回传一张图，跨轮复用 URL 编号。P 保留原题固定预检索。详见[检索与上下文](EXPERIMENT.md#检索与上下文)。
+
+原有评分清单和审核进度继续有效。新协议使用独立检索缓存，生成和评分应使用新运行目录。旧推理环境需按当前 `requirements-gpu.txt` 补齐 qwen-agent 和 python-dateutil 等依赖。`bash gpu.sh --check` 会在禁用 GPU 的情况下调用上游代码，用模拟结果检查提示词、Serper 参数及筛选规则。该检查不发送真实搜索请求。
 
 以下命令会使用 GPU 和付费服务。重连后恢复 `EVAL_PY`、`GPU_PY`、`EMU_OFFICIAL`、`FA_PAYLOAD` 和所需服务变量。首次测试用第 10 题。它属于正式题集，验证工程链路时保留原输出，不得根据成绩修改提示词或挑图。
 

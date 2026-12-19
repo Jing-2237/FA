@@ -47,8 +47,11 @@ class Fake:
             else ["a bird"]
         )
 
-    def assemble(self, h):
+    def assemble(self, h, open_assistant=True):
         return "\n".join(x["content"] for x in h)
+
+    token_count = staticmethod(len)
+    rewrite_think = staticmethod(lambda body: body)
 
     def sample(self, p, seed, limit=1024):
         self.calls.append(p)
@@ -73,7 +76,11 @@ def lookup(name, q, mode, folder, num):
     }
     if name == "image_search":
         png(folder / "ref.png")
-        e.update(picture="ref.png", png_sha256=sha((folder / "ref.png").read_bytes()))
+        e.update(
+            picture="ref.png",
+            image_url=f"https://example.invalid/{q}",
+            png_sha256=sha((folder / "ref.png").read_bytes()),
+        )
     return e
 
 
@@ -206,8 +213,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(row["request_logic"], 75)
                 self.assertEqual(row["multi_round_logic"], 100)
 
-    def test_uncapped_search(self):
-        # One batch can exceed the old query cap. Keep numbering across turns.
+    def test_official_search_rounds(self):
         batch = (
             "<tool_call>"
             + json.dumps(
@@ -225,28 +231,66 @@ class Tests(unittest.TestCase):
             m.output = iter(
                 [
                     batch,
-                    *([tool("text_search")] * 8),
                     tool("image_search"),
-                    g.CAP + "bird [IMAGE 14]" + g.CLOSE + emu.BOI,
+                    tool("image_search"),
+                    tool("text_search"),
+                    tool("text_search"),
                 ]
             )
-            tr = g.run(job, m, folder, lookup)
+            with patch.object(m, "sample", wraps=m.sample) as sample:
+                tr = g.run(job, m, folder, lookup)
+                self.assertEqual([c.args[2] for c in sample.call_args_list], [8192] * 5)
             self.assertEqual(tr["errors"], [])
-            self.assertTrue(tr["image"])
-            self.assertFalse(tr["fallback"])
+            self.assertTrue(tr["image"] and tr["fallback"])
+            self.assertEqual(tr["force_draw_turn"], 6)
+            self.assertEqual(tr["fallback_reason"], "force_draw_round")
             self.assertIn("[IMAGE 14]", m.prompt)
+            self.assertNotIn("[IMAGE 15]", m.prompt)
             events = tr["observations"]
             self.assertEqual(
-                [e["label"] for e in events if e["picture"]], list(range(1, 15))
+                [e["label"] for e in events if e["picture"]], list(range(1, 15)) + [14]
             )
-            self.assertEqual(len(list(j.targets(tr))), 24)
+            self.assertEqual(len(list(j.targets(tr))), 19)
             payload, pictures = j.agent_payload(job, tr, folder)
-            self.assertEqual(len(pictures), 14)
-            self.assertEqual(len(payload["requests"]), 22)
+            self.assertEqual(len(pictures), 15)
+            self.assertEqual(len(payload["requests"]), 17)
             stats = r.stats([(tr, None, None)])
-            self.assertEqual(stats["mean_rounds"], 10)
-            self.assertEqual(stats["reference_images"], 14)
-            self.assertEqual(stats["query_count"], 22)
+            self.assertEqual(stats["mean_rounds"], 5)
+            self.assertEqual(stats["reference_images"], 15)
+            self.assertEqual(stats["query_count"], 17)
+
+    def test_official_token_guards(self):
+        for history, primer, reason, compact in [
+            (32768, 31744, "no_tool", False),
+            (32768, 31745, "no_tool", True),
+            (32769, 32780, "context_limit", True),
+        ]:
+            m = Fake("A1")
+            m.output = iter([tool("image_search"), "plain"])
+            m.token_count = lambda p, h=history, f=primer: (
+                f if p.endswith(emu.BOI) else h
+            )
+            tr = g.run(
+                {"id": 1, "prompt": "p", "seed": 1, "mode": "A1"}, m, self.root, lookup
+            )
+            self.assertEqual(tr["fallback_reason"], reason)
+            self.assertEqual(tr["context_compacted"], compact)
+            self.assertEqual("fake" in m.prompt, not compact)
+
+    def test_official_intercept_draw(self):
+        m = Fake("A2")
+        m.output = iter(
+            [
+                tool("image_search"),
+                '<tool_call>{"name":"draw","arguments":{"prompt":"bird [IMAGE 1]"}}</tool_call>',
+            ]
+        )
+        tr = g.run(
+            {"id": 1, "prompt": "p", "seed": 1, "mode": "A2"}, m, self.root, lookup
+        )
+        self.assertFalse(tr["fallback"])
+        self.assertEqual(tr["caption"], "bird [IMAGE 1]")
+        self.assertEqual(tr["errors"], [])
 
     def test_all_pending_returns(self):
         seal(self.root)
@@ -329,11 +373,14 @@ class Tests(unittest.TestCase):
                 t,
                 "candidates",
                 return_value=(
-                    {"selected": [{"title": "one", "snippet": "two"}]},
+                    {"candidates": [{"title": "one", "snippet": "two"}]},
                     self.root,
                 ),
             ),
-            patch.object(t, "summarize", side_effect=AssertionError),
+            patch.object(
+                t, "_select", return_value=([{"title": "one", "snippet": "two"}], None)
+            ),
+            patch.object(t.Reader, "read", side_effect=AssertionError),
         ):
             self.assertEqual(
                 t.search("text_search", "q", "A2", self.root, 1)["text"], "one two"

@@ -26,9 +26,12 @@ FLAGS = {
 def signature():
     # The v2 reviewer keyed localStorage and signed exports by the entire config.
     # Preserve that identity for the unchanged rubric only. common.seal() records
-    # the real v3 generation settings separately and rejects mixing run protocols.
+    # actual generation settings separately and rejects mixing run protocols.
     review_cfg = CFG.copy()
-    if CFG["protocol"] == "wise100-v3":
+    if CFG["protocol"] == "wise100-v4":
+        review_cfg.pop("rollout")
+        review_cfg["max_context"] = 32768
+    if CFG["protocol"] in {"wise100-v3", "wise100-v4"}:
         review_cfg.update(protocol="wise100-v2", max_rounds=5, queries=12, max_images=3)
     return sha(
         json.dumps(
