@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WISE 100 评分清单审核</title>
+<style>body{margin:auto;max-width:940px;background:#f4f6f8;padding:0 16px 80px;font:16px/1.6 system-ui;color:#162d39}header{position:sticky;top:0;background:#f4f6f8;padding:14px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #c4ced4}b{margin-right:auto}button{border:0;color:white;background:#13655c;border-radius:6px;padding:10px;cursor:pointer}section{background:white;padding:16px 24px;border-radius:10px;margin:16px auto}section.ok{border-left:5px solid #178479}textarea{width:100%;font:inherit;box-sizing:border-box;border:1px solid #b6c6d0;border-radius:4px;padding:6px}em{color:#9d401e;font-style:normal}input{padding:6px}small{display:block;color:#536973}h2{font-size:18px}</style>
+<header><b>WISE 100　评分清单</b><strong id="count"></strong><button id="next">下一道未审</button><input id="who" placeholder="审核人或代号"><button id="done">导出审核结果</button></header>
+<p>生成前审核。每行一个评分点。核心 70%，次要 30%，组内均分。所有条件共享这份清单。仅原题明确要求照片或写实时勾选摄影项。</p>
+<small>可排除的维度用英文逗号分开。structure 结构、space 空间、physics 物理、light 光影材质、artifacts 局部缺陷、composition 构图、color 色彩、expression 表现力、detail 有效细节、unity 统一性。修改后重新勾选。进度保存在当前浏览器。</small>
+<main></main><script>
+const data=%%DATA%%, key="wise-"+data.signature, main=document.querySelector("main"), el=id=>document.getElementById(id);
+let state={};try{state=JSON.parse(localStorage.getItem(key)||"{}")}catch{}
+function update(){el("count").textContent=data.items.filter(x=>x.checked).length+" / 100";try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(data.items.map(x=>[x.id,x]))))}catch{}}
+for(const v of data.items){
+const old=state[v.id];if(old)for(const k of ["core","secondary","exclude","photo","checked"])v[k]=old[k];
+const s=document.createElement("section");main.append(s);
+const add=(t,x)=>{let n=document.createElement(t);n.textContent=x;s.append(n);return n};
+add("h2","#"+v.id+"　"+v.prompt);add("p",v.explanation);if(v.note)add("em","请重点核对　"+v.note);
+const toggle=(k,val)=>{const l=add("label",val+"　");let i=document.createElement("input");i.type="checkbox";i.checked=!!v[k];l.prepend(i);return i};
+for(const [k,n] of [["core","核心要求"],["secondary","次要要求"],["exclude","不适用维度"]]){
+add("small",n);let a=add("textarea","");a.rows=Math.max(1,v[k].length);a.value=v[k].join(k=="exclude"?",":"\n");
+a.oninput=()=>{v[k]=a.value.split(k=="exclude"?/[,，]/:/\n/).map(x=>x.trim()).filter(Boolean);check.checked=false;sync()}}
+const photo=toggle("photo","摄影项适用"),check=toggle("checked","已审核");
+function sync(){v.photo=photo.checked;v.checked=check.checked&&!!v.core.length;check.checked=v.checked;s.classList.toggle("ok",v.checked);update()}
+photo.onchange=()=>{check.checked=false;sync()};check.onchange=sync;s.classList.toggle("ok",!!v.checked)}
+update();el("next").onclick=()=>document.querySelector("section:not(.ok)")?.scrollIntoView({block:"center"});
+el("done").onclick=()=>{if(!el("who").value.trim()||data.items.some(v=>!v.checked||!v.core.length))return alert("请审核全部题目并填写审核人");let a=document.createElement("a");a.download="reviewed.json";a.href=URL.createObjectURL(new Blob([JSON.stringify({...data,reviewer:el("who").value.trim(),reviewed:true},null,2)],{type:"application/json"}));a.click()};</script></html>

@@ -20,3 +20,5 @@
 !/scripts/verify_paths.py
 !/tests/
 !/tests/test_contract.py
+!/evaluation/
+!/evaluation/.gitignore

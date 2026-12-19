@@ -1,0 +1,24 @@
+# Only reviewed evaluation sources are tracked.
+*
+!/.gitignore
+!/README.md
+!/EXPERIMENT.md
+!/common.py
+!/criteria.tsv
+!/emu.py
+!/evidence.py
+!/generate.py
+!/gpu.sh
+!/judge.py
+!/metrics.py
+!/prepare.py
+!/probe.py
+!/report.py
+!/requirements-gpu.txt
+!/requirements.txt
+!/review.template
+!/rubric.py
+!/settings.json
+!/setup.sh
+!/test_eval.py
+!/tools_io.py

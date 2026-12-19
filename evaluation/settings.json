@@ -1,0 +1,32 @@
+{
+  "suite": "legacy",
+  "judge": "gpt-5.6",
+  "reader": "gpt-5.6-sol",
+  "protocol": "wise100-v2",
+  "ratings_per_image": 1,
+  "review_fraction": 0.1,
+  "bootstrap": 5000,
+  "rates": {"currency": null, "judge_per_million_in": null, "judge_per_million_out": null, "reader_per_million_in": null, "reader_per_million_out": null, "serper_per_credit": null},
+  "groups": {"core":70,"secondary":30},
+  "realism": {"photo":15,"structure":25,"space":20,"physics":20,"light":10,"artifacts":10},
+  "aesthetic": {"composition":30,"color":20,"expression":25,"detail":10,"unity":15},
+  "query": {"relevance":30,"need":20,"precision":20,"tool":15,"complement":15},
+  "trajectory": {"plan":20,"coherence":20,"use":25,"efficiency":15,"correction":10,"stop":10},
+  "weights": [
+    0.4,
+    0.3,
+    0.3
+  ],
+  "max_rounds": 5,
+  "queries": 12,
+  "max_images": 3,
+  "top_text": 3,
+  "max_chars": 1200,
+  "max_context": 32768,
+  "temperature": 1,
+  "image_top_k": 5120,
+  "image_top_p": 1,
+  "text_top_k": 1024,
+  "text_top_p": 0.9,
+  "area": 1048576
+}
