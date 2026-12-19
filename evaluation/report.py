@@ -31,6 +31,8 @@ def stats(coll):
         c["error"] += bool(tr["errors"])
         c["events"] += len(tr["errors"])
         c["fallback"] += tr["fallback"]
+        c["compacted"] += tr["context_compacted"]
+        c["refs"] += sum(bool(e["picture"]) for e in tr["observations"])
         c["images"] += bool(tr["image"])
         c["searched"] += bool(tr["observations"])
         c["seconds"] += tr["seconds"]
@@ -65,6 +67,8 @@ def stats(coll):
         error_count=c["events"],
         valid_image_rate=div(c["images"], c["n"]),
         fallback_rate=div(c["fallback"], c["n"]),
+        context_compacted_jobs=c["compacted"],
+        reference_images=c["refs"],
         mean_seconds=div(c["seconds"], c["n"]),
         query_count=c["queries"],
         mean_rounds=div(c["rounds"], c["n"]),

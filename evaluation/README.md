@@ -51,9 +51,11 @@ export FA_PAYLOAD="$(realpath ../../payload)"
 ## 2. 人工审核与冻结
 
 1. 先确认 [settings.json](settings.json) 中的模型、参数和可选费率。需要调整时，调整后重新执行 `rubric.py`。使用全新目录开始不同版本的实验。
-2. 在浏览器打开本地 `review.html`。服务器无桌面时，可将这一个文件复制到本机打开。每行填写一个可观察评分点。核对核心、次要、摄影适用性和预先排除的维度，尤其注意带歧义提示的题目。
-3. 逐题勾选已审核，填写审核人代号并导出 `reviewed.json`。将其放在评测目录中。审核进度保存在浏览器本地，导出的文件才是跨机器移交依据。
-4. 执行下列命令一次。脚本核对 100 道题、原文、配置、审核标记和评分点。生成端会拒绝未审核或被改动的清单。
+2. 在审核电脑的评测目录启动本机看板。运行 `"$EVAL_PY" review_server.py` 后，用浏览器打开 [本机看板](http://127.0.0.1:18761/)。请保持服务运行。Windows 上已安装 Python 3.12 和依赖时可用 `py -3.12 review_server.py`。服务只监听回环地址，草稿写到 `private/legacy/review-state.json`。避免多开标签页。出现冲突先下载进度备份再刷新。
+3. 搜索框输入 `#577` 可定位原始题号，筛选按钮可限定类别或只看歧义题。核对英文原题、官方解释和评分点。中文译文、装饰插画和审核备注不传入模型。点击文字编辑，按回车新增评分点。核心与次要组内自动均分。展开“真实性与美观度”勾选适用项。可将有疑问的题标记“稍后复核”。
+4. 点击“通过并继续”或按 Ctrl / ⌘ + Enter。修改已通过题目的评分项需要重新通过。随时可在“导出清单”中下载进度备份。全部 100 题通过后填写审核人代号，确认提交。本机服务生成 `reviewed.json` 并切换为只读。提交不启动推理或调用外部服务。
+5. **离线备选**　也可单独复制 `review.html` 到本机打开。离线进度存在当前浏览器，和本机服务分开。更换浏览器或切换到本机服务前先下载进度备份，再点“导入进度”。离线完成审核后，手动将导出的 `reviewed.json` 放进评测目录。
+6. 确认审核结束后执行下列命令一次。脚本核对 100 道题、原文、配置、审核标记和评分点。生成端会拒绝未审核或被改动的清单。
 
 ```bash
 "$EVAL_PY" rubric.py --freeze reviewed.json
@@ -98,6 +100,8 @@ bash setup.sh
 
 ## 5. 先跑一题，再续跑整组
 
+协议 `wise100-v3` 取消 A1、A2 的搜索轮数、查询数与累计参考图数上限。只受上下文容量和实际服务能力约束。每个图片查询回传一张可用图片，同一轮可有多条查询。P 仍为固定预检索。原 v2 审核进度与清单可沿用，生成和评分必须使用新运行目录，不能与 v2 成绩混合。请注意检索、网页总结及返回质量审计的费用可能增加。
+
 以下命令会使用 GPU 和付费服务。重连后恢复 `EVAL_PY`、`GPU_PY`、`EMU_OFFICIAL`、`FA_PAYLOAD` 和所需服务变量。首次测试用第 10 题。它属于正式题集，验证工程链路时保留原输出，不得根据成绩修改提示词或挑图。
 
 ```bash
@@ -105,7 +109,7 @@ bash setup.sh
 export CUDA_VISIBLE_DEVICES=0,1
 unset EMU_MODEL_PATH
 bash gpu.sh --live --run base --id 10 --limit 5
-"$EVAL_PY" judge.py --live --run base --kind all --id 10 --limit 40
+"$EVAL_PY" judge.py --live --run base --kind all --id 10 --all-pending
 "$EVAL_PY" report.py --run base
 ```
 
@@ -117,7 +121,7 @@ evaluate_checkpoint() {
     bash gpu.sh --live --run "$run" --limit 500 || return 1
     "$EVAL_PY" judge.py --live --run "$run" --kind image --limit 500 || return 1
     "$EVAL_PY" judge.py --live --run "$run" --kind agent --limit 200 || return 1
-    "$EVAL_PY" judge.py --live --run "$run" --kind returns --limit 2600 || return 1
+    "$EVAL_PY" judge.py --live --run "$run" --kind returns --all-pending || return 1
     "$EVAL_PY" report.py --run "$run"
 }
 

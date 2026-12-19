@@ -90,7 +90,7 @@ def candidates(tool, q):
         raise TypeError("Serper schema")
     picked = []
     if is_img:
-        for item in results[:10]:
+        for item in results:
             try:
                 png = download(item["imageUrl"])
             except (

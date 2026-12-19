@@ -44,10 +44,12 @@ AGENT = (
 {"queries":[{"id":1,"points":{"relevance":MARK,"need":MARK,"precision":MARK,"tool":MARK,"complement":MARK}}],
 "trajectory":{"plan":MARK,"coherence":MARK,"use":MARK,"efficiency":MARK,"correction":MARK,"stop":MARK},
 "no_search":null}. MARK is a mark object. Score every query independently using only prior
-context, including those blocked by budget. Check request relevance to the task, necessity of outside
+context. Check request relevance to the task, necessity of outside
 information, specificity, correct tool choice, and complementarity vs prior queries.
 For sequence assess planning, cross-round continuity, utilization of actual returns, economy,
 response to failures/contradictions, and stopping. Images are in event image_number order.
+When context_compacted is true, the runtime forced a draw from the original task without the
+search history. Do not attribute this fallback description or discarded references to the model.
 Do not score pictures again. A mark with null score and explicit reason is mandatory for coherence
 with fewer than two search turns; allowed for correction without any need to correct, first query's
 complementarity, and use if no tool result. With zero queries set queries=[], trajectory=null,
@@ -179,6 +181,7 @@ def agent_payload(job, tr, folder):
         "events": events,
         "decisions": tr["decisions"],
         "fallback": tr["fallback"],
+        "context_compacted": tr["context_compacted"],
         "errors": tr["errors"],
         "direct": not requests and not tr["fallback"] and bool(tr["image"]),
         "final_description": tr.get("caption"),
@@ -256,7 +259,13 @@ def main():
         "--kind", choices=["image", "agent", "returns", "all"], default="image"
     )
     ap.add_argument("--id", type=int)
-    ap.add_argument("--limit", type=int, default=1)
+    scope = ap.add_mutually_exclusive_group()
+    scope.add_argument("--limit", type=int, default=1)
+    scope.add_argument(
+        "--all-pending",
+        action="store_true",
+        help="Judge all outstanding targets of the selected kind and question(s)",
+    )
     a = ap.parse_args()
     endpoint("JUDGE")
     if a.kind in ("returns", "all"):
@@ -283,7 +292,7 @@ def main():
                 a.kind == "returns" and k.startswith("return-")
             ):
                 continue
-            if count >= a.limit:
+            if not a.all_pending and count >= a.limit:
                 return
             exists = (folder / (k + ".json")).exists()
             rate(folder, job, refs[i], bank[i], k, live=True)

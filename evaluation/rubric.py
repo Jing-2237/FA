@@ -24,9 +24,15 @@ FLAGS = {
 
 
 def signature():
+    # The v2 reviewer keyed localStorage and signed exports by the entire config.
+    # Preserve that identity for the unchanged rubric only. common.seal() records
+    # the real v3 generation settings separately and rejects mixing run protocols.
+    review_cfg = CFG.copy()
+    if CFG["protocol"] == "wise100-v3":
+        review_cfg.update(protocol="wise100-v2", max_rounds=5, queries=12, max_images=3)
     return sha(
         json.dumps(
-            [CFG, read(SUITE / "manifest.json")["hashes"]["judge_only.jsonl"]],
+            [review_cfg, read(SUITE / "manifest.json")["hashes"]["judge_only.jsonl"]],
             sort_keys=True,
         ).encode()
     )
@@ -84,15 +90,19 @@ def validate(x):
     return {r["id"]: r for r in x["items"]}
 
 
-def freeze(path):
-    x = read(path)
+def check_review(x):
     if (
         x.get("reviewed") is not True
         or not x.get("reviewer", "").strip()
-        or not all(v.get("checked") is True for v in x["items"])
+        or not all(v.get("checked") is True and not v.get("flag") for v in x["items"])
     ):
         raise ValueError("review required")
     validate(x)
+
+
+def freeze(path):
+    x = read(path)
+    check_review(x)
     if APPROVED.exists():
         raise FileExistsError("Frozen already. Start a new experiment for revisions.")
     write(BANK, x)
@@ -124,19 +134,41 @@ def image_weights(v):
     return out, labels
 
 
+def render(session=None):
+    zh = {}
+    for line in Path("review_zh.tsv").read_text(encoding="utf8").splitlines():
+        i, title, translation = line.split("|")
+        zh[int(i)] = [title, translation]
+    info = {
+        row["prompt_id"]: [
+            *zh.pop(row["prompt_id"]),
+            row["Category"],
+            row["Subcategory"],
+        ]
+        for row in rows("judge_only.jsonl")
+    }
+    if zh:
+        raise ValueError("Unknown review titles")
+    cfg = {k: CFG[k] for k in ("groups", "realism", "aesthetic", "weights")}
+    data = dict(draft(), info=info, cfg=cfg, session=session)
+    return (
+        Path("review.template")
+        .read_text(encoding="utf8")
+        .replace("%%CSS%%", Path("review.css").read_text(encoding="utf8"))
+        .replace("%%SCRIPT%%", Path("review.js").read_text(encoding="utf8"))
+        .replace(
+            "%%DATA%%", json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
+        )
+    )
+
+
 def make():
     if APPROVED.exists():
         raise ValueError("Frozen")
     x = draft()
     validate(x)
     write(BANK, x)
-    markup = Path("review.template").read_text(encoding="utf8")
-    Path("review.html").write_text(
-        markup.replace(
-            "%%DATA%%", json.dumps(x, ensure_ascii=False).replace("<", r"\u003c")
-        ),
-        encoding="utf8",
-    )
+    Path("review.html").write_text(render(), encoding="utf8")
 
 
 if __name__ == "__main__":

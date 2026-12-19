@@ -17,6 +17,11 @@
 !/requirements-gpu.txt
 !/requirements.txt
 !/review.template
+!/review.css
+!/review.js
+!/review_zh.tsv
+!/review_server.py
+!/start_review.cmd
 !/rubric.py
 !/settings.json
 !/setup.sh

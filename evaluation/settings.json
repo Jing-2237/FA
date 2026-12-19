@@ -2,7 +2,7 @@
   "suite": "legacy",
   "judge": "gpt-5.6",
   "reader": "gpt-5.6-sol",
-  "protocol": "wise100-v2",
+  "protocol": "wise100-v3",
   "ratings_per_image": 1,
   "review_fraction": 0.1,
   "bootstrap": 5000,
@@ -17,9 +17,6 @@
     0.3,
     0.3
   ],
-  "max_rounds": 5,
-  "queries": 12,
-  "max_images": 3,
   "top_text": 3,
   "max_chars": 1200,
   "max_context": 32768,

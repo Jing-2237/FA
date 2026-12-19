@@ -1,24 +1,83 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WISE 100 评分清单审核</title>
-<style>body{margin:auto;max-width:940px;background:#f4f6f8;padding:0 16px 80px;font:16px/1.6 system-ui;color:#162d39}header{position:sticky;top:0;background:#f4f6f8;padding:14px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #c4ced4}b{margin-right:auto}button{border:0;color:white;background:#13655c;border-radius:6px;padding:10px;cursor:pointer}section{background:white;padding:16px 24px;border-radius:10px;margin:16px auto}section.ok{border-left:5px solid #178479}textarea{width:100%;font:inherit;box-sizing:border-box;border:1px solid #b6c6d0;border-radius:4px;padding:6px}em{color:#9d401e;font-style:normal}input{padding:6px}small{display:block;color:#536973}h2{font-size:18px}</style>
-<header><b>WISE 100　评分清单</b><strong id="count"></strong><button id="next">下一道未审</button><input id="who" placeholder="审核人或代号"><button id="done">导出审核结果</button></header>
-<p>生成前审核。每行一个评分点。核心 70%，次要 30%，组内均分。所有条件共享这份清单。仅原题明确要求照片或写实时勾选摄影项。</p>
-<small>可排除的维度用英文逗号分开。structure 结构、space 空间、physics 物理、light 光影材质、artifacts 局部缺陷、composition 构图、color 色彩、expression 表现力、detail 有效细节、unity 统一性。修改后重新勾选。进度保存在当前浏览器。</small>
-<main></main><script>
-const data=%%DATA%%, key="wise-"+data.signature, main=document.querySelector("main"), el=id=>document.getElementById(id);
-let state={};try{state=JSON.parse(localStorage.getItem(key)||"{}")}catch{}
-function update(){el("count").textContent=data.items.filter(x=>x.checked).length+" / 100";try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(data.items.map(x=>[x.id,x]))))}catch{}}
-for(const v of data.items){
-const old=state[v.id];if(old)for(const k of ["core","secondary","exclude","photo","checked"])v[k]=old[k];
-const s=document.createElement("section");main.append(s);
-const add=(t,x)=>{let n=document.createElement(t);n.textContent=x;s.append(n);return n};
-add("h2","#"+v.id+"　"+v.prompt);add("p",v.explanation);if(v.note)add("em","请重点核对　"+v.note);
-const toggle=(k,val)=>{const l=add("label",val+"　");let i=document.createElement("input");i.type="checkbox";i.checked=!!v[k];l.prepend(i);return i};
-for(const [k,n] of [["core","核心要求"],["secondary","次要要求"],["exclude","不适用维度"]]){
-add("small",n);let a=add("textarea","");a.rows=Math.max(1,v[k].length);a.value=v[k].join(k=="exclude"?",":"\n");
-a.oninput=()=>{v[k]=a.value.split(k=="exclude"?/[,，]/:/\n/).map(x=>x.trim()).filter(Boolean);check.checked=false;sync()}}
-const photo=toggle("photo","摄影项适用"),check=toggle("checked","已审核");
-function sync(){v.photo=photo.checked;v.checked=check.checked&&!!v.core.length;check.checked=v.checked;s.classList.toggle("ok",v.checked);update()}
-photo.onchange=()=>{check.checked=false;sync()};check.onchange=sync;s.classList.toggle("ok",!!v.checked)}
-update();el("next").onclick=()=>document.querySelector("section:not(.ok)")?.scrollIntoView({block:"center"});
-el("done").onclick=()=>{if(!el("who").value.trim()||data.items.some(v=>!v.checked||!v.core.length))return alert("请审核全部题目并填写审核人");let a=document.createElement("a");a.download="reviewed.json";a.href=URL.createObjectURL(new Blob([JSON.stringify({...data,reviewer:el("who").value.trim(),reviewed:true},null,2)],{type:"application/json"}));a.click()};</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WISE 100 · 评分清单审核</title>
+<link rel="icon" href="data:,">
+<style>%%CSS%%</style></head>
+<body>
+<header>
+  <button class="plain mobile" id="menu" aria-label="题目目录" data-i="list"></button>
+  <div class="brand"><svg viewBox="0 0 40 40" width="36" height="36" fill="none" aria-hidden="true">
+  <rect width="40" height="40" rx="11" fill="#11594b"/><circle cx="28" cy="11" r="4" fill="#f3b36a"/>
+  <path d="M6 13 13 29 20 13 27 29 34 15" stroke="white" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+  WISE 100</div><span class="brandSub">评分清单审核</span>
+  <span class="grow"></span><span id="save" role="status"></span>
+  <button id="load" data-i="upload">导入进度</button><input id="file" type="file" accept=".json" hidden>
+  <button id="export" class="dark" data-i="download">导出清单</button>
+</header>
+<div class="shell">
+<div id="shade"></div>
+<aside>
+  <div class="sideTop">
+    <div class="line"><strong>审核进度</strong><span id="count"></span></div>
+    <div class="track"><div id="fill"></div></div>
+    <div class="line searchrow"><label class="search"><span data-i="search"></span><input id="q" type="search" placeholder="搜索题号、关键词" aria-label="搜索题号、关键词"></label><button class="square" data-i="filter" id="filter" aria-label="筛选类别与歧义题" title="筛选类别与歧义题"></button></div>
+    <div id="filters" hidden><select id="category" aria-label="类别"></select><label><input type="checkbox" id="issue"> 只看歧义题</label></div>
+    <div id="tabs"></div>
+  </div>
+  <nav aria-label="题目目录" id="list"></nav>
+</aside>
+<main>
+<div id="scroll"><div class="page">
+  <div class="line meta"><div class="row"><span id="position"></span><span class="sep"></span><span id="origin"></span><span id="status"></span></div>
+  <div class="row actions"><button class="plain" id="restore" data-i="undo">恢复初稿</button><button id="flag" data-i="flag">稍后复核</button></div></div>
+  <section class="source">
+    <div class="hero">
+     <svg id="art" viewBox="0 0 440 196" aria-hidden="true" preserveAspectRatio="xMaxYMax meet">
+       <defs>
+        <linearGradient id="mist" x1="0" y1="0" x2="0.12" y2="1"><stop stop-color="#87b3a3"/><stop offset="1" stop-color="#f4f7e9"/></linearGradient>
+        <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#eaf1db"/><stop offset="1" stop-color="#a0cabc"/></linearGradient>
+        <linearGradient id="cliff" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#83b098"/><stop offset="1" stop-color="#347764"/></linearGradient>
+        <linearGradient id="fade"><stop stop-color="#eef5ef" stop-opacity="1"/><stop offset=".55" stop-color="#eef5ef" stop-opacity="0"/></linearGradient>
+        <g id="tree"><path d="M0 0 -1 -20 0 -28 1 -1 M0 -26 -5 -17 -2 -18 -7 -11 -3 -12 -9 -5 0 -7 8 -5 3 -11 7 -10 2 -18 5 -16Z"/></g>
+        <g id="roof"><path d="M-24 1Q-16 3 0 -6Q16 3 24 1L20 4H-20Z"/><path d="M-12 3v8h3V3m3 0v8h3V3m3 0v8h3V3m3 0v8h3V3m3 0v8h2V3"/></g>
+       </defs>
+       <circle cx="249" cy="72" r="35" fill="#efaa68"/><circle cx="249" cy="72" r="41" fill="none" stroke="#e7b981" opacity=".44"/>
+       <path d="M0 157 48 115 77 122 124 84 137 89 158 68 199 99 224 95 250 108 291 81 316 87 364 48 381 58 407 32 440 52V174H0" fill="url(#mist)" opacity=".68"/>
+       <path d="M0 167 46 137 91 126 110 99 162 133 200 108 237 133 286 99 301 102 345 70 382 90 440 37V174H0" fill="url(#mist)"/>
+       <path d="M60 136Q155 97 222 147L410 155 440 196H0Z" fill="url(#water)"/>
+       <path d="M0 170 75 130 117 115 149 125 192 148 215 153 143 157 167 162 15 172Z" fill="#83b2a0"/>
+       <path d="M440 80 411 96 394 93 362 121 319 130 304 142 257 155 301 159 440 159Z" fill="#7ba693"/>
+       <g fill="#295e51" transform="translate(348 70)"><path d="M0 -20 -2 -6 -16 0H16L2 -6Z"/><use href="#roof" transform="scale(.72)"/><use href="#roof" transform="translate(0 9) scale(.81)"/><use href="#roof" transform="translate(0 19) scale(.91)"/><use href="#roof" transform="translate(0 30)"/><path d="M-15 40H15V53H-15Z"/></g>
+       <path d="M440 86 408 99 385 117 358 112 326 116 303 143 274 152 321 152 356 162 440 163Z" fill="url(#cliff)"/>
+       <g id="trees" fill="#387360"></g>
+       <path d="M440 108 422 117 397 126 378 153 354 156 333 168 278 179 326 181 291 187 382 190 392 196H440Z" fill="#245e50"/>
+       <path d="M154 53q8 -2 13 5 2 -7 11 -8m10 -13q5 0 9 5 1 -5 8 -7m-14 33q5 -1 8 3 1 -4 6 -5" stroke="#366655" fill="none" stroke-width="1.7"/>
+       <g stroke="#fffbea" opacity=".9" stroke-linecap="round"><path d="M146 173h54m20 -13h38m-12 4h52m-130 19h60m54 7h-33M30 90h92m129 -15h58m-81 3h41"/></g>
+       <g fill="#275748"><path d="M179 169Q202 174 222 168L215 174H185ZM193 168L205 153 205 168Z"/><path d="M207 148V168H218Z"/></g>
+       <path fill="url(#fade)" d="M0 0H440V196H0Z"/>
+     </svg>
+     <div id="type"></div>
+     <h1 id="prompt" lang="en"></h1><div id="zh"></div>
+    </div>
+    <div class="ref"><strong data-i="book">官方解释</strong><div id="answer" lang="en"></div></div>
+  </section>
+  <div id="alert" hidden></div>
+  <section id="editor">
+    <div class="line heading"><h2>图文一致性 <small>占总分 40%</small></h2><button id="rules" class="plain" data-i="info">评分规则</button></div>
+    <div class="grid" id="groups"></div>
+  </section>
+  <details id="extra"><summary><span data-i="sliders">真实性与美观度</span><small>各占 30%</small><span class="grow"></span><span id="enabled"></span><span data-i="down"></span></summary><div class="grid" id="options"></div><div class="tip">勾选本题适用项，权重按选中项重新归一。摄影感仅在原题明确要求照片或写实时启用。</div></details>
+  <details id="notes"><summary><span data-i="note">审核备注</span><span class="grow"></span><span id="memoStatus"></span><span data-i="down"></span></summary><textarea id="memo" placeholder="记录判断依据或待核实问题，仅供审核使用" rows="3" maxlength="1500"></textarea></details>
+</div></div>
+<footer><div class="line">
+  <button id="prev" data-i="left">上一题</button><button id="next">下一题 <span data-i="right"></span></button>
+  <span class="grow"></span><span id="hint">Ctrl + Enter</span><button id="approve" class="primary" data-i="check">通过并继续</button>
+</div></footer>
+</main></div>
+<dialog id="dialog"><div class="line"><h2 id="dlgTitle"></h2><button id="close" class="plain" data-i="x" aria-label="关闭"></button></div><div id="content"></div><div class="row" id="dlgButtons"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="application/json" id="data">%%DATA%%</script>
+<script>%%SCRIPT%%</script>
+</body></html>

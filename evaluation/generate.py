@@ -5,10 +5,10 @@ import json
 import os
 import re
 import time
+from itertools import count
 from pathlib import Path
 
 from common import (
-    CFG,
     endpoint,
     filtered,
     meter,
@@ -92,18 +92,15 @@ def rewrite(model, prompt, seed, trace, allow_refs=0):
 def observe(model, trace, folder, name, qs, round_id, lookup):
     events = trace["observations"]
     blocks = []
+    n = sum(bool(t["picture"]) for t in events)
     for q in qs:
-        if len(events) >= CFG["queries"]:
-            raise Budget
-        n = sum(bool(t["picture"]) for t in events)
-        if name == "image_search" and n >= CFG["max_images"]:
-            raise Budget
         event = lookup(name, q, trace["job"]["mode"], folder, len(events) + 1)
         event.update(round=round_id)
         content = event["text"]
         if event["picture"]:
-            event["label"] = n + 1
-            content = f"<desp>{content}</desp>[IMAGE {n + 1}] " + model.encode(
+            n += 1
+            event["label"] = n
+            content = f"<desp>{content}</desp>[IMAGE {n}] " + model.encode(
                 folder / event["picture"]
             )
         events.append(event)
@@ -124,6 +121,7 @@ def run(job, model, folder, lookup=search):
         "decisions": [],
         "observations": [],
         "fallback": False,
+        "context_compacted": False,
         "image": None,
         "status": "ok",
     }
@@ -132,12 +130,32 @@ def run(job, model, folder, lookup=search):
         model.draw(prompt, seed, folder, unc)
         tr["image"] = sha((folder / "output.png").read_bytes())
 
-    def agent():
-        history = [
+    def initial_history():
+        return [
             {"role": "system", "content": model.system},
             {"role": "user", "content": model.prefix + q},
         ]
-        for turn in range(1, CFG["max_rounds"] + 1):
+
+    def force_draw(history, reason):
+        tr["fallback"] = True
+        tr["fallback_reason"] = reason
+        tr["caption"] = (
+            "Based on all retrieved information and reference images above, render the final image now."
+        )
+        paint(
+            model.assemble(history)
+            + CAP
+            + " "
+            + tr["caption"]
+            + " "
+            + CLOSE
+            + "\n"
+            + BOI
+        )
+
+    def agent():
+        history = initial_history()
+        for turn in count(1):
             prompt = model.assemble(history)
             raw, stop = model.sample(prompt, seed + 20000 + turn)
             body = clean(raw)
@@ -174,16 +192,6 @@ def run(job, model, folder, lookup=search):
             if body[m.end() :].strip() or stop != "stop":
                 tr["errors"].append("extra_or_truncated_output")
             tr["decisions"].append({"turn": turn, "action": name, "queries": qs})
-            remaining = CFG["queries"] - len(tr["observations"])
-            if name == "image_search":
-                remaining = min(
-                    remaining,
-                    CFG["max_images"]
-                    - sum(bool(e["picture"]) for e in tr["observations"]),
-                )
-            if len(qs) > remaining:
-                tr["budget_stop"] = True
-                break
             ans = observe(model, tr, folder, name, qs, turn, lookup)
             reply = (
                 body[: m.end()]
@@ -198,20 +206,7 @@ def run(job, model, folder, lookup=search):
                     {"role": "tool", "content": ans},
                 ]
             )
-        tr["fallback"] = True
-        tr["caption"] = (
-            "Based on all retrieved information and reference images above, render the final image now."
-        )
-        paint(
-            model.assemble(history)
-            + CAP
-            + " "
-            + tr["caption"]
-            + " "
-            + CLOSE
-            + "\n"
-            + BOI
-        )
+        force_draw(history, "malformed")
 
     try:
         if mode == "S":
@@ -259,7 +254,15 @@ def run(job, model, folder, lookup=search):
                 text = rewrite(model, prompt, seed + 10000, tr, 1)
                 paint(prompt + CAP + text + CLOSE + "\n" + BOI)
         elif mode in ("A1", "A2"):
-            agent()
+            try:
+                agent()
+            except Budget:
+                # Local.sample checks the context before dispatching to vLLM.
+                # Match upstream's compact draw without sampling a second image.
+                tr["context_compacted"] = True
+                if "caption" in tr and not tr["fallback"]:
+                    tr["requested_caption"] = tr["caption"]
+                force_draw(initial_history(), "context_limit")
         else:
             raise ValueError(mode)
     except BadFormat as e:

@@ -206,6 +206,98 @@ class Tests(unittest.TestCase):
                 self.assertEqual(row["request_logic"], 75)
                 self.assertEqual(row["multi_round_logic"], 100)
 
+    def test_uncapped_search(self):
+        # One batch can exceed the old query cap. Keep numbering across turns.
+        batch = (
+            "<tool_call>"
+            + json.dumps(
+                {
+                    "name": "image_search",
+                    "arguments": {"query": [f"bird {i}" for i in range(13)]},
+                }
+            )
+            + "</tool_call>"
+        )
+        for mode in ("A1", "A2"):
+            folder = self.root / mode
+            job = {"id": 10, "prompt": "bird", "seed": 1, "mode": mode}
+            m = Fake(mode)
+            m.output = iter(
+                [
+                    batch,
+                    *([tool("text_search")] * 8),
+                    tool("image_search"),
+                    g.CAP + "bird [IMAGE 14]" + g.CLOSE + emu.BOI,
+                ]
+            )
+            tr = g.run(job, m, folder, lookup)
+            self.assertEqual(tr["errors"], [])
+            self.assertTrue(tr["image"])
+            self.assertFalse(tr["fallback"])
+            self.assertIn("[IMAGE 14]", m.prompt)
+            events = tr["observations"]
+            self.assertEqual(
+                [e["label"] for e in events if e["picture"]], list(range(1, 15))
+            )
+            self.assertEqual(len(list(j.targets(tr))), 24)
+            payload, pictures = j.agent_payload(job, tr, folder)
+            self.assertEqual(len(pictures), 14)
+            self.assertEqual(len(payload["requests"]), 22)
+            stats = r.stats([(tr, None, None)])
+            self.assertEqual(stats["mean_rounds"], 10)
+            self.assertEqual(stats["reference_images"], 14)
+            self.assertEqual(stats["query_count"], 22)
+
+    def test_all_pending_returns(self):
+        seal(self.root)
+        job = next(x for x in rows("jobs.jsonl") if x["mode"] == "A2")
+        folder = self.root / str(job["id"]) / job["mode"]
+        save(
+            folder / "result.json",
+            {"job": job, "image": None, "observations": [{}] * 2601},
+        )
+        args = [
+            "judge.py",
+            "--live",
+            "--run",
+            "qa",
+            "--kind",
+            "returns",
+            "--all-pending",
+        ]
+        with (
+            patch("sys.argv", args),
+            patch("builtins.print"),
+            patch.dict(os.environ, SERPER_API_KEY="mock"),
+            patch.object(j, "service_url"),
+            patch.object(j, "endpoint"),
+            patch.object(j, "frozen", return_value={job["id"]: {}}),
+            patch.object(j, "runroot", return_value=self.root),
+            patch.object(j, "rate") as rate,
+        ):
+            j.main()
+        self.assertEqual(rate.call_count, 2601)
+        self.assertEqual(rate.call_args.args[-1], "return-2601")
+
+    def test_context_force_draw(self):
+        m = Fake("A1")
+        with patch.object(
+            m, "sample", side_effect=[(tool("image_search"), "stop"), emu.Budget()]
+        ):
+            tr = g.run(
+                {"id": 1, "prompt": "original", "seed": 1, "mode": "A1"},
+                m,
+                self.root,
+                lookup,
+            )
+        self.assertEqual(tr["errors"], [])
+        self.assertEqual(tr["fallback_reason"], "context_limit")
+        self.assertTrue(tr["context_compacted"] and tr["fallback"] and tr["image"])
+        self.assertIn("original", m.prompt)
+        self.assertNotIn("fake", m.prompt)
+        self.assertEqual(len(tr["observations"]), 1)
+        self.assertEqual(r.stats([(tr, None, None)])["format_error_rate"], 0)
+
     def test_format(self):
         for x in ["", "<tool_call>oops</tool_call>", tool("not_a_tool")]:
             with self.assertRaises(g.BadFormat):
@@ -293,6 +385,29 @@ class Tests(unittest.TestCase):
                 j.verdict(*args)
             self.assertEqual(api.call_count, 1)
 
+    def test_review_board(self):
+        import json
+
+        import review_server
+
+        view = rubric.render()
+        payload = json.loads(
+            view.split('<script type="application/json" id="data">', 1)[1].split(
+                "</script>", 1
+            )[0]
+        )
+        self.assertEqual(len(payload["info"]), 100)
+        self.assertIsNone(payload["session"])
+        self.assertNotIn("%%SCRIPT%%", view)
+        for row in payload["items"]:
+            self.assertTrue(all(payload["info"][str(row["id"])]))
+            row.update(checked=False, flag=False, memo="")
+        payload["reviewed"] = False
+        review_server.check_draft(payload)
+        payload["items"][0]["prompt"] += "!"
+        with self.assertRaises(ValueError):
+            review_server.check_draft(payload)
+
     def test_freeze(self):
         with (
             patch.object(rubric, "BANK", self.root / "bank.json"),
@@ -305,6 +420,10 @@ class Tests(unittest.TestCase):
                 rubric.freeze(p)
             for item in x["items"]:
                 item["checked"] = True
+            x["items"][0]["flag"] = True
+            with self.assertRaises(ValueError):
+                rubric.check_review(dict(x, reviewed=True, reviewer="unit-test"))
+            x["items"][0]["flag"] = False
             save(p, dict(x, reviewed=True, reviewer="unit-test"))
             rubric.freeze(p)
             self.assertEqual(len(rubric.frozen()), 100)
