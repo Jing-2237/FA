@@ -22,3 +22,17 @@
 !/tests/test_contract.py
 !/evaluation/
 !/evaluation/.gitignore
+!/docs/
+!/docs/.nojekyll
+!/docs/index.html
+!/docs/app.js
+!/docs/style.css
+!/docs/analysis.md
+!/docs/media/
+!/docs/media/*.jpg
+!/docs/media/*.webp
+!/docs/media/paths.json
+!/docs/data/
+!/docs/data/*.bin
+!/docs/zh/
+!/docs/zh/*.json

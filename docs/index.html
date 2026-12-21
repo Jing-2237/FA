@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多轮搜索意味着多步推理吗？ · FA 轨迹分析</title>
+<meta name="description" content="从 7,108 条 ToolArtist 检索生图记录出发，观察信息如何进入下一轮搜索和最终绘图。六条完整双语样本，逐条核对 JSONL。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' rx='9' fill='%23006359'/%3E%3Cpath d='M9 30V10H29M9 20H23' stroke='white' stroke-width='5' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css"><script src="./app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="brand" href="#analysis"><b>FA<span>.</span></b><i></i>检索生图轨迹</a>
+<nav><a href="#analysis" id="na">数据分析</a><a href="#cases" id="nc">双语样本</a><a href="#browse" id="nb">全部原文</a></nav>
+<a class="hub" href="https://huggingface.co/datasets/Jing2237/FA" target="_blank" rel="noopener">Hugging Face ↗</a>
+</div></header>
+<main class="wrap">
+<section id="report">
+<div class="hero">
+<div class="lead"><div class="eyebrow"><span class="dot"></span> TOOLARTIST　/　数据研究笔记　01</div>
+<h1>多轮搜索，<br>意味着<span>多步推理</span>吗？</h1>
+<p>7,108 条轨迹中，89.5% 调用了至少两次搜索工具。但要判断推理有多深，关键在于上一步查到的内容，是否改变了下一步要查什么。</p>
+<div class="actions"><a class="primary" href="#cases">对照阅读 6 条样本 <span>↓</span></a><a href="#browse">浏览全部原文 →</a></div></div>
+<div class="plot">
+<div class="flex"><strong>每条轨迹的搜索轮数</strong><small>单位 · 条</small></div>
+<div class="bars" id="bars"></div>
+<div class="plotfoot">每次工具调用计一轮，同一轮可以包含多个查询。<br>点击柱形可查看对应的原始轨迹。</div>
+</div></div>
+<section id="cases" class="chapter">
+<div class="kicker">01　/　对照阅读</div><h2>同样搜两轮，第二轮在用什么？</h2>
+<p class="intro">先比较镓和击剑这两条记录。两者都是先查文字，再找图片。一个把检索结果留到最后写进画面，另一个立即把它用作下一轮的搜索词。第三条展示了连续两次信息传递。</p>
+<div id="casesList" class="cases"></div>
+</section>
+<section class="chapter article">
+<div class="kicker">02　/　全量分析</div>
+<h2>拆分任务很常见，连续追查较少见</h2>
+<div class="columns"><div>
+<h3>首轮主要在拆解需求</h3>
+<p>7,108 条中，6,584 条的首段思考以 <code>First I need to</code> 开头（忽略大小写与标点）。6,776 条在第一次调用里就发出多个查询。原始问题的分词长度中位数为 47，首轮单条查询的中位数为 8。</p>
+<p>这说明首轮有很强的固定写法，也有明确的任务拆分。模型常把一段包含人物、服饰、背景和画面文字的请求拆成若干检索词。没有一条首轮查询在分词后完整照搬用户原句。</p>
+</div><div>
+<h3>调用次数容易高估推理深度</h3>
+<p>最常见的路线是一次文搜接一次图搜，共 3,342 条，占 47.0%。5,411 条轨迹最多只有一次文搜。整批数据中，只有 48 条出现了先搜图、紧接着再查文字的情况。</p>
+<p>以佩剑冠军为例，同一轮里，找选手照片要先查到姓名，找计分牌却可以提前进行。即便一个任务搜了多轮，也可能只是分头找人物、场景和排版，或在某个查询失败后重新措辞。</p>
+</div></div>
+<div class="figure">
+<div><h3>搜索返回中的新词，后来去了哪里？</h3><p>以 6,360 条多轮轨迹为分母。按是否进入后续查询优先分组，三类互斥。一条查询命中就计入整条轨迹。点击类别可查看原始记录。</p></div>
+<div class="seg" aria-hidden="true"><i style="width:45.11%"></i><i style="width:41.68%"></i><i style="width:13.21%"></i></div>
+<div class="legend"><a href="#browse/query"><b>45.1%</b><span>进入后续查询 ↗</span><small>2,869 条，含也用于绘图的记录</small></a><a href="#browse/draw"><b>41.7%</b><span>未进入查询，进入绘图提示 ↗</span><small>2,651 条，如镓的熔点</small></a><a href="#browse/none"><b>13.2%</b><span>两处均未检出 ↗</span><small>840 条，仍可能使用了图片或同义表达</small></a></div>
+</div>
+<div class="columns"><div><h3>用上检索结果，也可能没有改变搜索计划</h3><p>共有 5,726 条轨迹的最终绘图提示出现了检索返回中的新词，占全部样本的 80.6%。例如镓的熔点影响屏幕写什么，但搜玻璃罐和温度计并不需要先知道这个数值。</p><p>在 2,611 条至少调用三次搜索工具的轨迹中，163 条能连续两次观察到“本轮返回的新词进入紧接着的查询”，占 6.2%。这是比较严格的文字证据。像“没有得到风景图，改用剪影搜索”这样的策略调整也有意义，却不一定产生新词命中。</p></div>
+<div><h3>前后思考的衔接比术语复用更难量化</h3><p>6,360 条多轮轨迹中，170 条在相邻两段思考里重复使用了题目、已有查询及返回都未出现的低频词。这个 2.7% 只描述显式词汇的重复，不能据此断定其余轨迹都不需要记忆。</p>
+<p>查看 1,807 次连续图搜，1,510 次的上一轮有图。余下 297 次中，106 次在原始轨迹里就没有图片，191 次是清洗后才看不到图。判断模型为何继续搜索时，要区分当时的返回和现在保留的上下文。</p></div></div>
+<div class="takeaway"><div class="kicker">结论</div><h3>这批数据更擅长展示“怎样把搜到的内容用进图里”。</h3>
+<p>记录里有大量拆分检索需求、识别对象、挑选图片和撰写绘图描述的例子。能直接看出连续更新检索目标的样本较少。现有轨迹支持“部分搜索可以提前规划”的判断。至于直接提交原始请求或省略显式思考后效果是否相同，单凭这些记录无法确定。</p></div>
+<details class="methods"><summary>统计口径、数据版本与局限</summary>
+<p>以 2026 年 12 月 18 日的 <a href="https://huggingface.co/datasets/Jing2237/FA/tree/38fbc41a71d9b98f566e13a2855218cbc1be8c27">FA 发布版 ↗</a>为准。计数单位是轨迹，共 6,453 个不同问题。500 个问题有多条轨迹。训练集 6,970 条，验证集 138 条。原文指发布版 AB.jsonl 的记录，已经过清洗。样本按现象选取，不能代表各类占比。</p>
+<p>文本统一大小写、拆分词项并移除变音符号。先排除回显查询、网址、图片标签和路径。低频词指在全库不超过 40 条轨迹中出现、满足长度条件的词项。新词必须此前未在问题、已有思考、查询和更早返回中出现。判断连续承接时，每次都要求新词直接进入下一轮查询。图像本身、同义改写和隐含推断无法用该规则完整识别，偶然重合也可能造成误判。频次阈值设为 10 或 100 时，连续命中分别为 96 和 206 条。<a href="https://github.com/Jing-2237/FA/blob/main/docs/analysis.md">阅读完整分析与方法 ↗</a></p>
+<p>搜索结果保留其原始内容，文中出现的名称和数值用于追踪信息流，不代表事实核验。中文保留原文已有的截断说明、无结果提示及资料来源。缺少思考标签的轮次保持空缺。绘图提示里的 [IMAGE1] 按绘图工具的选图列表对应图片，和检索返回的全局序号可能不同。</p></details>
+</section>
+</section>
+<section id="browser" hidden></section><section id="reader" hidden></section>
+</main>
+<footer><div class="wrap flex"><span>FA · 7,108 条轨迹 / 6,453 个问题</span><a href="https://github.com/Jing-2237/FA">GitHub ↗</a><a href="https://huggingface.co/datasets/Jing2237/FA/resolve/38fbc41a71d9b98f566e13a2855218cbc1be8c27/source/AB.jsonl.gz">下载原始 JSONL ↓</a></div></footer>
+<dialog id="zoom"><div class="flex"><span id="imgName"></span><button id="close">关闭 ×</button></div><img id="large" alt="图片大图"></dialog>
+</body></html>
