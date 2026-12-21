@@ -4,7 +4,7 @@
 
 34,103,460,864 个主模型参数，冻结 IBQ。数据为 7,108 条已清洗的图文工具轨迹。
 
-[轨迹网页](https://jing-2237.github.io/FA/) · [文字分析](docs/analysis.md) · [六条完整双语样本](https://jing-2237.github.io/FA/#cases) · [7,108 条发布版原文](https://jing-2237.github.io/FA/#browse)
+[轨迹网页](https://jing-2237.github.io/FA/) · [文字分析](docs/analysis.md) · [36 条双语样本](https://jing-2237.github.io/FA/#cases) · [7,108 条发布版原文](https://jing-2237.github.io/FA/#browse)
 
 **2026 年 12 月 21 日实验快照**　已完成四轮全参数微调，共 436 个更新步。评测表收录 Base 至 Epoch 3 的完整结果，Epoch 4 留待补齐。对比页展示 15 道题的 300 张生成图预览及对应轨迹。
 

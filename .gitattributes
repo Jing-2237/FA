@@ -2,3 +2,5 @@
 /docs/data/*.bin binary
 /docs/media/*.jpg binary
 /docs/media/*.webp binary
+/docs/media/*.png binary
+/docs/media/*.gif binary

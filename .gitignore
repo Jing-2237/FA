@@ -45,3 +45,6 @@
 !/docs/wise/cases/*.js
 !/docs/wise/img/
 !/docs/wise/img/*.jpg
+!/docs/media/*.png
+!/docs/media/*.gif
+!/docs/media/catalog.json

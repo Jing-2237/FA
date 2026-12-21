@@ -3,36 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>多轮搜索意味着多步推理吗？ · FA 轨迹分析</title>
-<meta name="description" content="从 7,108 条 ToolArtist 检索生图记录出发，观察信息如何进入下一轮搜索和最终绘图。六条完整双语样本，逐条核对 JSONL。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' rx='9' fill='%23006359'/%3E%3Cpath d='M9 30V10H29M9 20H23' stroke='white' stroke-width='5' fill='none'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css"><script src="./app.js" defer></script>
+<title>FA / ToolArtist 图像与检索轨迹</title>
+<meta name="description" content="从 7,108 条 ToolArtist 检索生图记录出发，观察信息如何进入下一轮搜索和最终绘图。36 条完整双语样本，逐条核对 JSONL。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' rx='9' fill='%23222222'/%3E%3Cpath d='M9 30V10H29M9 20H23' stroke='white' stroke-width='5' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css?v=4"><script src="./app.js?v=4" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
-<a class="brand" href="#analysis"><b>FA<span>.</span></b><i></i>检索生图轨迹</a>
-<nav><a href="#analysis" id="na">数据分析</a><a href="#cases" id="nc">双语样本</a><a href="#browse" id="nb">全部原文</a></nav>
-<a class="hub" href="https://huggingface.co/datasets/Jing2237/FA" target="_blank" rel="noopener">Hugging Face ↗</a>
+<a class="brand" href="#cases"><b>FA</b><span>ToolArtist</span></a>
+<nav><a href="#cases" id="nc">样本库</a><a href="#analysis" id="na">数据分析</a><a href="./wise/">WISE 对比</a></nav>
+<div class="hub"><a href="https://github.com/Jing-2237/FA">GitHub ↗</a><a href="https://huggingface.co/datasets/Jing2237/FA">Hugging Face ↗</a></div>
 </div></header>
 <main class="wrap">
-<section id="report">
+<section id="report" hidden>
 <div class="hero">
-<div class="lead"><div class="eyebrow"><span class="dot"></span> TOOLARTIST　/　数据研究笔记　01</div>
-<h1>多轮搜索，<br>意味着<span>多步推理</span>吗？</h1>
-<p>7,108 条轨迹中，89.5% 调用了至少两次搜索工具。但要判断推理有多深，关键在于上一步查到的内容，是否改变了下一步要查什么。</p>
-<div class="actions"><a class="primary" href="./wise/">同题生图对比 →</a><a href="#cases">对照阅读 6 条样本 <span>↓</span></a><a href="#browse">浏览全部原文 →</a></div></div>
+<div class="lead"><h1>多轮搜索，意味着多步推理吗？</h1>
+<p>7,108 条轨迹中，89.5% 至少调用两次搜索工具。要判断推理有多深，可以先看一个问题。上一步查到的内容，是否改变了下一步要查什么？</p>
+<p>对照 <a href="#read/2/zh">#0002 镓的熔点</a> 和 <a href="#read/1/zh">#0001 佩剑冠军</a>。前者把数字留到绘图时使用，后者要先查出姓名才能按人名搜图。<a href="#read/303/zh">#0303 富岳</a> 则连续两次用上了新线索。</p></div>
 <div class="plot">
 <div class="flex"><strong>每条轨迹的搜索轮数</strong><small>单位 · 条</small></div>
 <div class="bars" id="bars"></div>
 <div class="plotfoot">每次工具调用计一轮，同一轮可以包含多个查询。<br>点击柱形可查看对应的原始轨迹。</div>
 </div></div>
-<section id="cases" class="chapter">
-<div class="kicker">01　/　对照阅读</div><h2>同样搜两轮，第二轮在用什么？</h2>
-<p class="intro">先比较镓和击剑这两条记录。两者都是先查文字，再找图片。一个把检索结果留到最后写进画面，另一个立即把它用作下一轮的搜索词。第三条展示了连续两次信息传递。</p>
-<div id="casesList" class="cases"></div>
-</section>
 <section class="chapter article">
-<div class="kicker">02　/　全量分析</div>
+
 <h2>拆分任务很常见，连续追查较少见</h2>
 <div class="columns"><div>
 <h3>首轮主要在拆解需求</h3>
