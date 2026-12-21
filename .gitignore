@@ -36,3 +36,12 @@
 !/docs/data/*.bin
 !/docs/zh/
 !/docs/zh/*.json
+!/docs/metrics.md
+!/docs/wise/
+!/docs/wise/index.html
+!/docs/wise/app.js
+!/docs/wise/style.css
+!/docs/wise/cases/
+!/docs/wise/cases/*.js
+!/docs/wise/img/
+!/docs/wise/img/*.jpg
