@@ -6,7 +6,7 @@
 
 [轨迹网页](https://jing-2237.github.io/FA/) · [文字分析](docs/analysis.md) · [36 条双语样本](https://jing-2237.github.io/FA/#cases) · [7,108 条发布版原文](https://jing-2237.github.io/FA/#browse)
 
-**2026 年 12 月 21 日实验快照**　已完成四轮全参数微调，共 436 个更新步。评测表收录 Base 至 Epoch 3 的完整结果，Epoch 4 留待补齐。对比页展示 15 道题的 300 张生成图预览及对应轨迹。
+**实验记录**　已完成四轮全参数微调，共 436 个更新步。
 
 [训练交接手册](HANDOFF.md) 包含迁移、验收、训练和排错步骤。数据、图片、上游快照、权重和 FlashAttention 安装包通过私有目录 `payload/` 单独传输。训练无需配置联网搜索服务。
 
